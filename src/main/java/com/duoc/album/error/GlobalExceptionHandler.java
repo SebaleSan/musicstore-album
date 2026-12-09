@@ -4,7 +4,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -44,12 +43,6 @@ public class GlobalExceptionHandler {
                                                             HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "Valor inválido para el parámetro '" + ex.getName() + "'", request)
                 .toResponseEntity();
-    }
-
-    @ExceptionHandler(AuthenticationServiceException.class)
-    public ResponseEntity<ErrorResponse> handleAuthenticationUnavailable(AuthenticationServiceException ex,
-                                                                         HttpServletRequest request) {
-        return error(HttpStatus.SERVICE_UNAVAILABLE, "Servicio de usuarios no disponible", request).toResponseEntity();
     }
 
     @ExceptionHandler(AuthenticationException.class)
