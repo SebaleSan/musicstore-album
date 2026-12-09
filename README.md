@@ -14,13 +14,13 @@ Microservicio del catálogo de álbumes musicales de Music Store. Generado desde
 | `service` | `AlbumService` |
 | `error` | `ErrorResponse`, `GlobalExceptionHandler`, `ResourceNotFoundException` |
 | `pattern` | `ErrorResponseBuilder`, patrón Builder para las respuestas de error |
-| `security` | `SecurityConfig`, `UserRemoteAuth`, `RemoteProfile` |
+| `security` | `SecurityConfig` y `JwtConfig`, validación de tokens JWT |
 
 ## Requisitos
 
 - Java 21
 - Oracle Cloud con wallet
-- Microservicio de usuarios en ejecución (`http://localhost:8081` por defecto)
+- Microservicio de usuarios para obtener tokens (`POST /api/auth/login`)
 
 ## Variables de entorno
 
@@ -30,7 +30,7 @@ Microservicio del catálogo de álbumes musicales de Music Store. Generado desde
 | `DB_USER` | Usuario de la base de datos | obligatoria |
 | `DB_PASSWORD` | Contraseña de la base de datos | obligatoria |
 | `SERVER_PORT` | Puerto HTTP | `8080` |
-| `USER_SERVICE_URL` | URL del microservicio de usuarios | `http://localhost:8081` |
+| `JWT_SECRET` | Secreto compartido con el microservicio de usuarios para validar los tokens, mínimo 32 caracteres | obligatoria |
 | `CORS_ORIGIN` | Origen permitido del frontend | `http://localhost:4200` |
 
 Con wallet de Oracle Cloud, la URL indica el alias de `tnsnames.ora` y la ruta del wallet, sin espacios. El wallet no se sube al repositorio (`wallet/` está en `.gitignore`).
@@ -39,6 +39,7 @@ Con wallet de Oracle Cloud, la URL indica el alias de `tnsnames.ora` y la ruta d
 $env:DB_URL = "jdbc:oracle:thin:@alias_tp?TNS_ADMIN=C:/ruta/wallet"
 $env:DB_USER = "USUARIO"
 $env:DB_PASSWORD = "CONTRASEÑA"
+$env:JWT_SECRET = "EL_MISMO_SECRETO_DEL_MICROSERVICIO_USER"
 ```
 
 ## Base de datos
@@ -54,7 +55,7 @@ Hibernate usa `ddl-auto=validate`: comprueba que la entidad coincida con la tabl
 
 ## Seguridad
 
-La autenticación es HTTP Basic delegada al microservicio de usuarios (`GET /api/auth/profile`), que define los roles.
+La autenticación usa tokens JWT emitidos por el microservicio de usuarios en `POST /api/auth/login`. Cada petición envía el encabezado `Authorization: Bearer <token>`. El microservicio valida el token por su cuenta con Spring Security (Resource Server): comprueba la firma HMAC-SHA256 con `JWT_SECRET`, la expiración y el emisor `musicstore-user`, y obtiene el rol desde el claim `roles`. No consulta al microservicio de usuarios en cada petición.
 
 | Petición | Anónimo | `USER` | `ADMIN` |
 |---|---|---|---|
@@ -62,7 +63,7 @@ La autenticación es HTTP Basic delegada al microservicio de usuarios (`GET /api
 | `GET /api/albums`, `GET /api/albums/{id}` | Sí | Sí | Sí |
 | `POST /api/albums`, `PUT /api/albums/{id}`, `DELETE /api/albums/{id}` | No (401) | No (403) | Sí |
 
-El catálogo es público para que los clientes puedan ver los álbumes sin iniciar sesión. Si se envían credenciales incorrectas, la respuesta es 401 aunque la ruta sea pública.
+El catálogo es público para que los clientes puedan ver los álbumes sin iniciar sesión. Si se envía un token inválido o vencido, la respuesta es 401 aunque la ruta sea pública.
 
 ## Endpoints
 
@@ -108,10 +109,9 @@ Todas las respuestas de error tienen el mismo formato, construido con `ErrorResp
 | Código | Caso |
 |---|---|
 | 400 | Validación, JSON incorrecto o id no numérico |
-| 401 | Sin credenciales o credenciales incorrectas |
+| 401 | Sin token, o token inválido o vencido |
 | 403 | El rol no tiene permiso |
 | 404 | Álbum inexistente |
-| 503 | El microservicio de usuarios no responde |
 
 ## Ejecución
 
@@ -129,7 +129,7 @@ Invoke-RestMethod http://localhost:8080/api/status
 .\mvnw.cmd test
 ```
 
-No necesitan base de datos ni el microservicio de usuarios:
+No necesitan base de datos ni el microservicio de usuarios; los tokens se simulan con Spring Security Test:
 
 - `AlbumControllerTest`: acceso por rol, validaciones y 404 en los endpoints de álbumes.
 - `SecurityRulesTest`: reglas de seguridad generales y respuestas 401 y 403.

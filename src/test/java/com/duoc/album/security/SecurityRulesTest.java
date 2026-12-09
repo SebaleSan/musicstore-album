@@ -1,30 +1,27 @@
 package com.duoc.album.security;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
-
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
-import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.duoc.album.controller.StatusController;
 
-@WebMvcTest(StatusController.class)
-@Import({SecurityConfig.class, SecurityRulesTest.TestUsers.class})
+@WebMvcTest(controllers = StatusController.class, properties = {
+        "jwt.secret=test-secret-with-at-least-32-bytes!!",
+        "jwt.issuer=musicstore-user"
+})
+@Import({SecurityConfig.class, JwtConfig.class})
 class SecurityRulesTest {
 
     @Autowired
@@ -46,21 +43,21 @@ class SecurityRulesTest {
     }
 
     @Test
-    void wrongPasswordIsUnauthorized() throws Exception {
-        mockMvc.perform(get("/api/items").header(HttpHeaders.AUTHORIZATION, basic("client", "wrong")))
+    void invalidTokenIsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/items").header(HttpHeaders.AUTHORIZATION, "Bearer not-a-valid-token"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
     }
 
     @Test
     void userCanRead() throws Exception {
-        mockMvc.perform(get("/api/items").header(HttpHeaders.AUTHORIZATION, basic("client", "secret")))
+        mockMvc.perform(get("/api/items").with(withRole("USER")))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void userCannotWrite() throws Exception {
-        mockMvc.perform(post("/api/items").header(HttpHeaders.AUTHORIZATION, basic("client", "secret")))
+        mockMvc.perform(post("/api/items").with(withRole("USER")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.path").value("/api/items"));
@@ -68,23 +65,11 @@ class SecurityRulesTest {
 
     @Test
     void adminCanWrite() throws Exception {
-        mockMvc.perform(post("/api/items").header(HttpHeaders.AUTHORIZATION, basic("admin", "secret")))
+        mockMvc.perform(post("/api/items").with(withRole("ADMIN")))
                 .andExpect(status().isNotFound());
     }
 
-    private static String basic(String username, String password) {
-        String credentials = username + ":" + password;
-        return "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
-    }
-
-    @TestConfiguration
-    static class TestUsers {
-
-        @Bean
-        AuthenticationProvider authenticationProvider() {
-            return new DaoAuthenticationProvider(new InMemoryUserDetailsManager(
-                    User.withUsername("client").password("{noop}secret").roles("USER").build(),
-                    User.withUsername("admin").password("{noop}secret").roles("ADMIN").build()));
-        }
+    private static RequestPostProcessor withRole(String role) {
+        return jwt().authorities(new SimpleGrantedAuthority("ROLE_" + role));
     }
 }

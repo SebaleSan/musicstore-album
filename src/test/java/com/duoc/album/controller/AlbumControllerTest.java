@@ -2,39 +2,37 @@ package com.duoc.album.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.duoc.album.dto.AlbumRequest;
 import com.duoc.album.error.ResourceNotFoundException;
 import com.duoc.album.model.Album;
+import com.duoc.album.security.JwtConfig;
 import com.duoc.album.security.SecurityConfig;
 import com.duoc.album.service.AlbumService;
 
-@WebMvcTest(AlbumController.class)
-@Import({SecurityConfig.class, AlbumControllerTest.TestUsers.class})
+@WebMvcTest(controllers = AlbumController.class, properties = {
+        "jwt.secret=test-secret-with-at-least-32-bytes!!",
+        "jwt.issuer=musicstore-user"
+})
+@Import({SecurityConfig.class, JwtConfig.class})
 class AlbumControllerTest {
 
     private static final String VALID_ALBUM = """
@@ -51,7 +49,7 @@ class AlbumControllerTest {
     void userCanListAlbums() throws Exception {
         given(albumService.findAll()).willReturn(List.of(sampleAlbum()));
 
-        mockMvc.perform(get("/api/albums").header(HttpHeaders.AUTHORIZATION, basic("client")))
+        mockMvc.perform(get("/api/albums").with(client()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].idAlbum").value(1))
                 .andExpect(jsonPath("$[0].title").value("Pink"));
@@ -75,7 +73,7 @@ class AlbumControllerTest {
 
     @Test
     void userCannotCreateAlbum() throws Exception {
-        mockMvc.perform(post("/api/albums").header(HttpHeaders.AUTHORIZATION, basic("client"))
+        mockMvc.perform(post("/api/albums").with(client())
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_ALBUM))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("Acceso denegado"));
@@ -83,7 +81,7 @@ class AlbumControllerTest {
 
     @Test
     void userCannotDeleteAlbum() throws Exception {
-        mockMvc.perform(delete("/api/albums/1").header(HttpHeaders.AUTHORIZATION, basic("client")))
+        mockMvc.perform(delete("/api/albums/1").with(client()))
                 .andExpect(status().isForbidden());
     }
 
@@ -91,7 +89,7 @@ class AlbumControllerTest {
     void adminCanCreateAlbum() throws Exception {
         given(albumService.create(any(AlbumRequest.class))).willReturn(sampleAlbum());
 
-        mockMvc.perform(post("/api/albums").header(HttpHeaders.AUTHORIZATION, basic("admin"))
+        mockMvc.perform(post("/api/albums").with(admin())
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_ALBUM))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.idAlbum").value(1));
@@ -99,7 +97,7 @@ class AlbumControllerTest {
 
     @Test
     void createRejectsMissingRequiredFields() throws Exception {
-        mockMvc.perform(post("/api/albums").header(HttpHeaders.AUTHORIZATION, basic("admin"))
+        mockMvc.perform(post("/api/albums").with(admin())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"artist\":\"Boris\",\"title\":\"Pink\",\"price\":1}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Solicitud inválida"))
@@ -111,7 +109,7 @@ class AlbumControllerTest {
     void unknownAlbumReturnsNotFound() throws Exception {
         given(albumService.findById(99L)).willThrow(new ResourceNotFoundException("Álbum no encontrado con id: 99"));
 
-        mockMvc.perform(get("/api/albums/99").header(HttpHeaders.AUTHORIZATION, basic("client")))
+        mockMvc.perform(get("/api/albums/99").with(client()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Álbum no encontrado con id: 99"));
     }
@@ -128,19 +126,11 @@ class AlbumControllerTest {
                 .build();
     }
 
-    private static String basic(String username) {
-        String credentials = username + ":secret";
-        return "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+    private static RequestPostProcessor client() {
+        return jwt().jwt(token -> token.subject("client")).authorities(new SimpleGrantedAuthority("ROLE_USER"));
     }
 
-    @TestConfiguration
-    static class TestUsers {
-
-        @Bean
-        AuthenticationProvider authenticationProvider() {
-            return new DaoAuthenticationProvider(new InMemoryUserDetailsManager(
-                    User.withUsername("client").password("{noop}secret").roles("USER").build(),
-                    User.withUsername("admin").password("{noop}secret").roles("ADMIN").build()));
-        }
+    private static RequestPostProcessor admin() {
+        return jwt().jwt(token -> token.subject("admin")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
     }
 }
