@@ -62,6 +62,9 @@ La autenticación usa tokens JWT emitidos por el microservicio de usuarios en `P
 | `GET /api/status` | Sí | Sí | Sí |
 | `GET /api/albums`, `GET /api/albums/{id}` | Sí | Sí | Sí |
 | `POST /api/albums`, `PUT /api/albums/{id}`, `DELETE /api/albums/{id}` | No (401) | No (403) | Sí |
+| `POST /api/albums/stock/decrease` | No (401) | No (403) | No (403) |
+
+`POST /api/albums/stock/decrease` solo acepta el rol `ORDER_SERVICE`, que va en el token que firma el microservicio de pedidos con emisor `musicstore-order`. Por eso el microservicio acepta dos emisores: `musicstore-user` para los clientes y `musicstore-order` para el servicio de pedidos. Ese rol no da acceso a ninguna otra ruta.
 
 El catálogo es público para que los clientes puedan ver los álbumes sin iniciar sesión. Si se envía un token inválido o vencido, la respuesta es 401 aunque la ruta sea pública.
 
@@ -75,6 +78,7 @@ El catálogo es público para que los clientes puedan ver los álbumes sin inici
 | POST | `/api/albums` | 201, álbum creado |
 | PUT | `/api/albums/{id}` | 200, álbum actualizado |
 | DELETE | `/api/albums/{id}` | 204 |
+| POST | `/api/albums/stock/decrease` | 200, álbumes con el stock ya descontado |
 
 Cuerpo para `POST` y `PUT`:
 
@@ -91,6 +95,21 @@ Cuerpo para `POST` y `PUT`:
 ```
 
 `artist`, `title`, `genre`, `price` y `stock` son obligatorios. `year` va de 1900 a 2100.
+
+### Descuento de stock
+
+El microservicio de pedidos llama a `POST /api/albums/stock/decrease` al confirmar una compra, con su propio token de servicio:
+
+```json
+{
+  "items": [
+    { "albumId": 3, "quantity": 2 },
+    { "albumId": 7, "quantity": 1 }
+  ]
+}
+```
+
+El descuento es todo o nada, en una sola transacción. Los álbumes se bloquean mientras se revisa el stock, para que dos compras simultáneas no vendan la misma unidad. Si un álbum no existe responde 404, y si alguno no tiene stock suficiente responde 409 indicando cuál. En ambos casos no se descuenta nada. Si el mismo álbum aparece dos veces, se suman sus cantidades. La respuesta trae cada álbum con su precio actual, que el microservicio de pedidos usa para calcular el total.
 
 ## Errores
 
@@ -112,6 +131,7 @@ Todas las respuestas de error tienen el mismo formato, construido con `ErrorResp
 | 401 | Sin token, o token inválido o vencido |
 | 403 | El rol no tiene permiso |
 | 404 | Álbum inexistente |
+| 409 | Stock insuficiente al descontar |
 
 ## Ejecución
 
@@ -132,5 +152,7 @@ Invoke-RestMethod http://localhost:8080/api/status
 No necesitan base de datos ni el microservicio de usuarios; los tokens se simulan con Spring Security Test:
 
 - `AlbumControllerTest`: acceso por rol, validaciones y 404 en los endpoints de álbumes.
+- `StockEndpointTest`: descuento de stock solo con el token del servicio de pedidos, rechazo de tokens de cliente, de admin y de emisores desconocidos, validaciones y 409.
+- `AlbumStockServiceTest`: descuento todo o nada, cantidades repetidas, stock insuficiente y álbum inexistente, con Mockito.
 - `SecurityRulesTest`: reglas de seguridad generales y respuestas 401 y 403.
 - `ErrorResponseBuilderTest`: patrón Builder.
