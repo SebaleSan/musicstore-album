@@ -151,8 +151,9 @@ Invoke-RestMethod http://localhost:8080/api/status
 
 No necesitan base de datos ni el microservicio de usuarios; los tokens se simulan con Spring Security Test:
 
-- `AlbumControllerTest`: acceso por rol, validaciones y 404 en los endpoints de álbumes.
+- `AlbumControllerTest`: acceso por rol, validaciones de precio, stock, año y largo de campos, JSON mal formado, id no numérico y 404 en los endpoints de álbumes.
 - `StockEndpointTest`: descuento de stock solo con el token del servicio de pedidos, rechazo de tokens de cliente, de admin y de emisores desconocidos, validaciones y 409.
+- `AlbumServiceTest`: alta, edición y eliminación de álbumes, y 404 sin guardar ni borrar nada cuando el álbum no existe, con Mockito.
 - `AlbumStockServiceTest`: descuento todo o nada, cantidades repetidas, stock insuficiente y álbum inexistente, con Mockito.
 - `SecurityRulesTest`: reglas de seguridad generales y respuestas 401 y 403.
 - `ErrorResponseBuilderTest`: patrón Builder.
