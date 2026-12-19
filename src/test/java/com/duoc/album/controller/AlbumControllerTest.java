@@ -1,11 +1,15 @@
 package com.duoc.album.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -112,6 +116,70 @@ class AlbumControllerTest {
         mockMvc.perform(get("/api/albums/99").with(client()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Álbum no encontrado con id: 99"));
+    }
+
+    @Test
+    void adminCanUpdateAlbum() throws Exception {
+        given(albumService.update(eq(1L), any(AlbumRequest.class))).willReturn(sampleAlbum());
+
+        mockMvc.perform(put("/api/albums/1").with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ALBUM))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Pink"));
+    }
+
+    @Test
+    void userCannotUpdateAlbum() throws Exception {
+        mockMvc.perform(put("/api/albums/1").with(client())
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_ALBUM))
+                .andExpect(status().isForbidden());
+
+        then(albumService).should(never()).update(any(), any());
+    }
+
+    @Test
+    void adminCanDeleteAlbum() throws Exception {
+        mockMvc.perform(delete("/api/albums/1").with(admin()))
+                .andExpect(status().isNoContent());
+
+        then(albumService).should().delete(1L);
+    }
+
+    @Test
+    void updateRejectsNegativePriceAndStockAndYearOutOfRange() throws Exception {
+        mockMvc.perform(put("/api/albums/1").with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"artist\":\"Boris\",\"title\":\"Pink\",\"year\":1850,\"genre\":\"Stoner Rock\",\"price\":-1,\"stock\":-5}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.price").value("El precio no puede ser negativo"))
+                .andExpect(jsonPath("$.fields.stock").value("El stock no puede ser negativo"))
+                .andExpect(jsonPath("$.fields.year").value("El año debe ser mayor o igual a 1900"));
+
+        then(albumService).should(never()).update(any(), any());
+    }
+
+    @Test
+    void createRejectsTooLongTitle() throws Exception {
+        mockMvc.perform(post("/api/albums").with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_ALBUM.replace("\"Pink\"", "\"" + "x".repeat(151) + "\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.title").value("El título no puede tener más de 150 caracteres"));
+    }
+
+    @Test
+    void malformedJsonReturnsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/albums").with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"artist\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("JSON con formato incorrecto"));
+    }
+
+    @Test
+    void nonNumericIdReturnsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/albums/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Valor inválido para el parámetro 'id'"));
     }
 
     private static Album sampleAlbum() {
